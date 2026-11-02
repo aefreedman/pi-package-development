@@ -1,5 +1,15 @@
 import { lstat, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { isAbsolute, join, relative, resolve } from "node:path";
+
+/** Fail before trials if the selected CLI differs from the owning validation pin. */
+export function assertPiRuntime(cliPath: string, expectedVersion: string): void {
+  if (!/^\d+\.\d+\.\d+$/.test(expectedVersion)) throw new Error("Pi validation dependency must be an exact version");
+  const result = spawnSync(process.execPath, [cliPath, "--version"], { encoding: "utf8", timeout: 30_000 });
+  if (result.error || result.status !== 0 || result.stdout.trim() !== expectedVersion) {
+    throw new Error(`Pi runtime mismatch: expected ${expectedVersion}, got ${result.stdout?.trim() || "unavailable"}`);
+  }
+}
 
 export type ObservedToolCall = {
   id: string;

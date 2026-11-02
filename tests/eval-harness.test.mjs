@@ -28,6 +28,17 @@ function strictMissingReadResult(path) {
   return JSON.stringify({ content: [{ type: "text", text: `ENOENT: no such file or directory, open '${path}'` }] });
 }
 
+test("eval runtime checks reject mismatched and non-exact validation pins without inference", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const version = manifest.devDependencies["@earendil-works/pi-coding-agent"];
+  const cli = new URL("../node_modules/@earendil-works/pi-coding-agent/dist/cli.js", import.meta.url);
+  const { fileURLToPath } = await import("node:url");
+  evidence.assertPiRuntime(fileURLToPath(cli), version);
+  assert.throws(() => evidence.assertPiRuntime(fileURLToPath(cli), "0.0.0"), /runtime mismatch/);
+  assert.throws(() => evidence.assertPiRuntime(fileURLToPath(cli), "^" + version), /exact version/);
+});
+
 test("available positive workflow checks require exact installed reads", () => {
   const allAudit = ["conventions.md", "smell-catalog.md", "audit-method.md"].map((file) => ({ name: "read", args: { path: resolve(`/work/installed-package/references/package-development/${file}`) }, failed: false }));
   assert.equal(audit.evaluateCustomCheck("workflow_followed", context(allAudit)), true);
@@ -164,6 +175,8 @@ test("runners do not fake forced slash invocation", async () => {
   for (const path of ["../evals/auditing-pi-packages/run-eval.ts", "../evals/preparing-pi-package-releases/run-eval.ts"]) {
     const source = await (await import("node:fs/promises")).readFile(new URL(path, import.meta.url), "utf8");
     assert.match(source, /createTerminationController/);
+    assert.match(source, /assertPiRuntime\(match, packageManifest\.devDependencies\[/);
+    assert.match(source, /join\(packageRoot, "node_modules\/@earendil-works\/pi-coding-agent\/dist\/cli\.js"\)/);
     assert.match(source, /child\.once\("close", resolveExit\)/);
     assert.match(source, /consumer_target_path/);
     assert.match(source, /targetRoot: consumerTargetRoot/);

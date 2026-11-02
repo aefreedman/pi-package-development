@@ -3,10 +3,10 @@ import test from "node:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import register from "../dist/pi/register.js";
 import { bootstrapSkillEval } from "../dist/pi/skill-evals/bootstrap.js";
 const declaredPi = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).devDependencies;
 const runtimeVersion = VERSION;
@@ -15,7 +15,7 @@ test("current Pi compiled entry: direct, codemode, nested outcomes, hooks and tr
   assert.equal(runtimeVersion, declaredPi["@earendil-works/pi-coding-agent"]);
   const root = await mkdtemp(join(tmpdir(), "pi-development-host-"));
   let session;
-  const events = [], outputs = [], queue = [], nestedOutcomes = [];
+  const events = [], outputs = [], queue = [], nestedOutcomes = [], dispatched = [];
   let hookMode = "none";
   try {
     await mkdir(join(root, "skills/example"), { recursive: true });
@@ -47,7 +47,7 @@ test("current Pi compiled entry: direct, codemode, nested outcomes, hooks and tr
         stream.push({ type: "done", reason: stopReason, message }); stream.end(); return stream;
       },
     });
-    const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noSkills: true, noPromptTemplates: true, noContextFiles: true, noThemes: true, extensionFactories: [register, createCodemodeExtension({ mode: "on", models: false }), pi => {
+    const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noSkills: true, noPromptTemplates: true, noContextFiles: true, noThemes: true, additionalExtensionPaths: [fileURLToPath(new URL("../extensions/index.ts", import.meta.url))], extensionFactories: [createCodemodeExtension({ mode: "on", models: false }), pi => {
       pi.registerTool({ name: "fixture_throw", label: "Fixture throw", description: "No DTO failure fixture", parameters: Type.Object({}), outputSchema: Type.Object({ ok: Type.Boolean() }), async execute() { throw new Error("fixture-no-dto"); } });
       pi.registerTool({ name: "fixture_probe", label: "Fixture nested probe", description: "Outcome wrapper fixture", parameters: Type.Object({}), async execute(_id, _params, _signal, _update, ctx) {
         const outcome = await ctx.executeTool("skill_eval_review", { evalPath: "evals/example" }); nestedOutcomes.push(outcome);
@@ -57,7 +57,7 @@ test("current Pi compiled entry: direct, codemode, nested outcomes, hooks and tr
         assert.equal(failure.isError, true); assert.equal(failure.result.structuredContent.ok, false);
         return { content: [{ type: "text", text: "nested wrapper verified" }], details: { success: true } };
       } });
-      pi.on("tool_call", event => { if (hookMode === "block" && event.toolName === "skill_eval_review") return { block: true, reason: "fixture-blocked" }; });
+      pi.on("tool_call", event => { dispatched.push({ name: event.toolName, input: structuredClone(event.input) }); if (hookMode === "block" && event.toolName === "skill_eval_review") return { block: true, reason: "fixture-blocked" }; });
       pi.on("tool_result", event => {
         if (event.toolName !== "skill_eval_review") return;
         if (hookMode === "drop") return { content: [{ type: "text", text: "fixture-redacted" }] };
@@ -81,7 +81,29 @@ test("current Pi compiled entry: direct, codemode, nested outcomes, hooks and tr
     const ref = scan.result.structuredContent.report.reportRef;
     const page = await run("pi_query_session", { reportRef: ref, limit: 10 });
     assert.equal(page.result.structuredContent.report.rows.length, 2);
-    const preview = await run("skill_eval_bootstrap", bootstrapArgs); assert.equal(preview.result.structuredContent.result.mode, "preview");
+    const coercedPage = await run("pi_query_session", { reportRef: ref, limit: "1", release: "false", cursor: null });
+    assert.equal(coercedPage.isError, false, JSON.stringify(coercedPage));
+    assert.equal(coercedPage.result.structuredContent.report.returned, 1);
+    assert.deepEqual(dispatched.at(-1).input, { reportRef: ref, limit: 1, release: false });
+    const preview = await run("skill_eval_bootstrap", { ...bootstrapArgs, positiveCases: bootstrapArgs.positiveCases[0], negativeCases: bootstrapArgs.negativeCases[0], tools: "read", allowHostMutation: "false", evalName: null });
+    assert.equal(preview.result.structuredContent.result.mode, "preview");
+    assert.deepEqual(dispatched.at(-1).input.tools, ["read"]);
+    assert.deepEqual(dispatched.at(-1).input.positiveCases, bootstrapArgs.positiveCases);
+    assert.equal(dispatched.at(-1).input.allowHostMutation, false);
+    assert.equal(Object.hasOwn(dispatched.at(-1).input, "evalName"), false);
+    for (const invalid of [
+      { ...bootstrapArgs, mode: "apply", positiveCases: [] },
+      { ...bootstrapArgs, mode: "apply", allowHostMutation: "not-a-boolean" },
+      { ...bootstrapArgs, mode: "apply", skillPath: undefined },
+    ]) {
+      const before = dispatched.length;
+      const rejected = await run("skill_eval_bootstrap", invalid);
+      assert.equal(rejected.isError, true);
+      assert.equal(rejected.result.structuredContent, undefined, "validation has no execution DTO");
+      assert.equal(rejected.durationMs, undefined, "execute never started");
+      assert.match(rejected.result.content[0].text, /Validation failed for tool/);
+      assert.equal(dispatched.length, before, "invalid mutation requests never reach tool_call or execute");
+    }
     const review = await run("skill_eval_review", { evalPath: "evals/example" }); assert.equal(review.result.structuredContent.ok, true);
     assert(JSON.parse(review.result.content[0].text).summary.cases === 2);
     const noUI = await run("skill_eval_bootstrap", { ...bootstrapArgs, mode: "apply" }); assert.equal(noUI.isError, true); assert.equal(noUI.result.structuredContent.effects.state, "not_dispatched");
@@ -101,6 +123,6 @@ test("current Pi compiled entry: direct, codemode, nested outcomes, hooks and tr
     assert(events.some(event => event.type === "tool_execution_end" && event.parentToolCallId));
     assert(events.some(event => event.type === "tool_execution_end" && event.result?.structuredContent?.contractVersion === 1));
     assert.doesNotThrow(() => JSON.stringify(events)); assert.equal(queue.length, 0);
-    t.diagnostic(JSON.stringify({ runtimeVersion, compiledEntry: "dist/pi/register.js", finalEvents: outputs.length, transport: "in-process SDK; no RPC/CLI wire" }));
+    t.diagnostic(JSON.stringify({ runtimeVersion, compiledEntry: "extensions/index.ts → dist/pi/register.js", validation: "numeric/boolean strings, singleton arrays, optional null; three invalid apply requests never dispatched", finalEvents: outputs.length, transport: "in-process SDK; no RPC/CLI wire" }));
   } finally { session?.dispose(); await rm(root, { recursive: true, force: true }); }
 });

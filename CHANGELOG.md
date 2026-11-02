@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Refresh the exact Pi development validation baseline to 1.5.0 without changing optional host peers.
+- Verify compiled extension loading and host argument coercion/rejection with a local scripted model; reject invalid scaffold requests before dispatch.
+- Prefer package-local Pi for owned evals and reject runtimes that differ from the manifest validation pin before trials.
+
 ## 0.6.1 - 2026-10-13
 
 - Refresh exact Pi development dependencies to stable 1.2.0; derive validation expectations from package.json and retain strict installed-version checks.

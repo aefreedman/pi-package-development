@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluateCustomCheck, type CheckContext } from "./checks.ts";
-import { assertNoSymlinks, collectToolCalls, countUnexpectedToolErrors, createTerminationController, hasCompleteMandatoryEvidence } from "../harness-evidence.ts";
+import { assertPiRuntime, assertNoSymlinks, collectToolCalls, countUnexpectedToolErrors, createTerminationController, hasCompleteMandatoryEvidence } from "../harness-evidence.ts";
 
 type Condition = "available" | "baseline";
 type EvalConfig = {
@@ -57,6 +57,7 @@ for (const item of cases) {
 if (config.extensionPaths.length > 0 && !config.allowExtensionExecution) throw new Error("Extension execution is not authorized by eval.config.json");
 if (config.tools.some((tool) => ["bash", "edit", "write"].includes(tool)) && !config.allowHostMutation) throw new Error("Host mutation tools are not authorized by eval.config.json");
 const packageRoot = resolve(here, "../..");
+const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"));
 for (const referencePath of config.requiredLocalReferencePaths) {
   const reference = resolve(packageRoot, referencePath);
   if (relative(packageRoot, reference).startsWith("..") || isAbsolute(relative(packageRoot, reference)) || !existsSync(reference)) throw new Error(`Missing required local reference: ${referencePath}`);
@@ -65,12 +66,14 @@ for (const referencePath of config.requiredLocalReferencePaths) {
 function resolvePiCliPath(): string {
   const candidates = [
     process.env.PI_CLI_PATH,
+    join(packageRoot, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
     process.env.APPDATA && join(process.env.APPDATA, "npm/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
     process.env.npm_config_prefix && join(process.env.npm_config_prefix, "lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
     join(dirname(process.execPath), "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
   ].filter((value): value is string => Boolean(value));
   const match = candidates.find(existsSync);
   if (!match) throw new Error("Could not resolve Pi CLI. Set PI_CLI_PATH to the Pi dist/cli.js file.");
+  assertPiRuntime(match, packageManifest.devDependencies["@earendil-works/pi-coding-agent"]);
   return match;
 }
 
