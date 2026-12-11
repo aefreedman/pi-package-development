@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Check branch and tag rules, exact-commit CI results and publication triggers before releasing a package, even when the operator can bypass branch protection.
+- Validate against Pi 1.10.0.
+
 ## 0.6.2 - 2026-11-02
 
 ### Changed

@@ -147,16 +147,19 @@ Prefer a clean-install or packed-artifact smoke test when practical. At minimum 
 - authentication model and whether it was actually exercised;
 - registry `gitHead`, tag target, GitHub release state, and provenance status after publication.
 
+## Preflight branch rules and release triggers
+
+Before pushing to the release branch or creating a tag, record the remote branch tip and the exact candidate SHA. Check the following even for an administrator or other bypass-capable actor. A direct push can succeed while required checks are pending; do not use a push to test protection.
+
+1. Inspect effective rulesets (including inherited rules), classic branch protection, and tag restrictions for the intended refs. On GitHub, check `repos/{owner}/{repo}/rules/branches/{branch}` and `repos/{owner}/{repo}/branches/{branch}/protection` separately. Record required reviews, check names and sources, and any merge queue. A permissions error is not evidence that no rules apply.
+2. Read the validation and publication workflows. Match events, branch, tag and path filters, job conditions, and environments to the proposed steps. If authorized, use a feature branch push or pull request that runs the required checks without publishing. Do not assume a push to `main` or a tag runs the same jobs.
+3. Verify required check runs and commit statuses on the exact candidate SHA before integration. Inspect both `commits/{sha}/check-runs` and `commits/{sha}/status` under the repository API. Stop for missing, pending, skipped or failing required checks. Follow the repository's merge process; if it produces a different commit, validate that SHA before tagging. Recheck the remote tip and tag target before triggering publication.
+
 ## Recommended release order
 
-1. Validate source, dependencies, tests, secrets, and packed contents.
-2. Confirm the exact version and source commit, then reconcile any existing npm version, tag, or GitHub release.
-3. Publish through the authorized authentication path.
-4. Create or confirm an annotated tag resolving to the published `gitHead`.
-5. Create or confirm the GitHub release from that tag.
-6. Verify registry metadata, provenance when expected, and a neutral consumer installation.
-
-Another order is acceptable when repository policy requires it, but only when partial-success recovery preserves the same identity and never moves an existing release artifact.
+1. Validate source, dependencies, tests, secrets, and packed contents. Complete the preflight above and reconcile the candidate with existing npm, tag and GitHub release identities.
+2. Follow the verified trigger path with explicit authorization. For a `release: published` workflow, integrate the validated commit, create or verify its tag, then publish the GitHub release. Neither pushing the branch nor pushing the tag sends that event. For a tag-triggered publisher, the tag push itself can publish. For manual npm publication, verify `gitHead` before creating any corresponding tag and release.
+3. Check the publication job and verify registry metadata, tag target, GitHub release, provenance when expected, and a neutral consumer installation. If a step fails, reconcile existing artifacts before retrying; never move a tag or run a second publisher as a shortcut.
 
 ## Authorization boundary
 

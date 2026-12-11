@@ -25,9 +25,10 @@ Do not use `read_package_reference` for this package-owned file. Reserve it for 
 8. Run `npm pack --dry-run`, group the complete inventory by content class and size, and record a consumer-facing purpose for every included class.
 9. Review both the public-repository tree and the packed bytes for secrets and sensitive information.
 10. Determine the intended authentication path: first-publication bootstrap/manual authentication, steady-state OIDC trusted publishing, or an explicitly justified token fallback.
-11. Reconcile release identity across the exact validated source commit, npm `gitHead`, local/remote tag, and GitHub release before proposing an attempt or retry.
-12. When practical, validate `npm ci` from an isolated checkout and install the packed artifact in a neutral consumer.
-13. Report blockers, package-specific decisions, evidence, and the exact next authorized step.
+11. Before updating the release branch or tagging, inspect effective branch and tag rules, required checks, and workflow triggers. Verify checks on the exact candidate SHA even if the actor can bypass protection. Identify which event actually publishes to npm.
+12. Reconcile release identity across the exact validated source commit, npm `gitHead`, local/remote tag, and GitHub release before proposing an attempt or retry.
+13. When practical, validate `npm ci` from an isolated checkout and install the packed artifact in a neutral consumer.
+14. Report blockers, package-specific decisions, evidence, and the exact next authorized step.
 
 ## Decision Discipline
 
@@ -51,7 +52,7 @@ Report, in order:
 2. required corrections;
 3. package-specific decisions and recommendations;
 4. a packed-content table with content class, size/count, consumer purpose, and keep/exclude decision;
-5. validation evidence;
+5. validation evidence, including the checked SHA, required check results, and publication trigger;
 6. authentication model, trusted-publisher prerequisites, and whether real authentication was exercised;
 7. npm version/`gitHead`, tag, GitHub release, and provenance reconciliation when applicable;
 8. unverified checks;
