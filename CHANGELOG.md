@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.3 - 2026-12-11
+
 ### Changed
 
 - Check branch and tag rules, exact-commit CI results and publication triggers before releasing a package, even when the operator can bypass branch protection.
